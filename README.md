@@ -1,106 +1,98 @@
-# 🦴 Bone Fracture Detection with Grad-CAM
+# 🦴 AI-Based Bone Fracture Detection
 
-Bone fracture detection from X-ray images using deep learning, 
-computer vision & explainable AI.
+An AI-powered bone fracture detection system using Deep Learning, Computer Vision and Explainable AI.
 
-[![HuggingFace Spaces](https://img.shields.io/badge/🤗%20HuggingFace-Live%20Demo-blue)](https://huggingface.co/spaces/sabinshamsul/bone-fracture-detection)
-[![Python](https://img.shields.io/badge/Python-3.13-blue)](https://www.python.org/)
-[![TensorFlow](https://img.shields.io/badge/TensorFlow-2.21-orange)](https://www.tensorflow.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+## Overview
 
----
+This project analyzes X-ray images to identify potential bone fractures using:
 
-## 🎯 Live Demo!
+- **CNN / EfficientNetB0:** Binary fracture classification.
+- **Grad-CAM:** Visual explanation of image regions influencing the classification.
+- **YOLO:** Fracture localization through object detection.
+- **Gradio:** Interactive application interface.
 
-**[👉 Live Demo on HuggingFace](https://huggingface.co/spaces/sabinshamsul/bone-fracture-detection)**
+## Technology Stack
 
-Upload any X-ray image (hand, leg, hip, or shoulder) and get:
-- Fracture prediction with confidence score
-- Grad-CAM heatmap showing WHERE the model detected the fracture
+- Python
+- TensorFlow / Keras
+- OpenCV
+- EfficientNetB0
+- YOLO (Ultralytics)
+- Grad-CAM
+- Gradio
 
----
+## Project Structure
 
-## 📊 Results
-
-| Metric | Score |
-|---|---|
-| **Overall Accuracy** | 86% |
-| **Fracture Recall** | 74% |
-| **Validation AUC** | 0.89 |
-
-### Training History
-![Training History](results/training_history.png)
-
-### Confusion Matrix
-![Confusion Matrix](results/confusion_matrix.png)
-
----
-
-## 🔥 Grad-CAM (Explainable AI)
-
-This CV project does not only predict, it shows **WHY**.
-
-![Grad-CAM Batch Results](results/gradcam_batch.png)
-
-Grad-CAM enable regions of the X-ray that most influenced the 
-model's prediction to be highlighted. Analysis of 10 sample predictions showed the model primarily attends to clinically relevant regions such asbone shafts, joints, 
-and surgical hardware like screws/plates (indicating prior fracture repair).
-
-**Interesting Finding:** 2 out of 10 samples showed the model focusing on image border artifacts rather than anatomy, likely related to CLAHE preprocessing creating high-contrast edges. This is a limitation that is acknowledged.
-
----
-
-## 🛠️ Tech Stack
-
-- **Model:** EfficientNetB0 (transfer learning, ImageNet pretrained)
-- **Preprocessing:** OpenCV & CLAHE (contrast enhancement for X-rays)
-- **Training:** TensorFlow/Keras, two-stage transfer learning
-- **Interpretability:** Grad-CAM
-- **Deployment:** Gradio & HuggingFace
-- **Dataset:** [FracAtlas](https://figshare.com/articles/dataset/The_dataset/22363012) 
-   (4,083 musculoskeletal X-ray images from 3 hospitals)
-
----
-
-## 📁 Project Structure
-```
+```text
 Bone-Fracture-Detection/
-├── notebook/
-│   └── training.ipynb # Full training pipeline (Colab GPU)
+│
+├── app.py
+├── requirements.txt
+├── README.md
+│
 ├── src/
-│   ├── preprocess.py  # OpenCV + CLAHE + tf.data pipeline
-│   ├── model.py       # EfficientNetB0 architecture + training
-│   ├── gradcam.py     # Grad-CAM implementation
-│   └── predict.py     # CLI inference tool
-├── demo_images/       # Sample X-rays for testing
-├── results/           # Training graphs, confusion matrix, Grad-CAM outputs
-└── requirements.txt
+│   ├── model.py
+│   ├── preprocess.py
+│   ├── gradcam.py
+│   ├── predict.py
+│   └── predict_full.py
+│
+├── models/
+│   ├── bone_fracture_model.keras
+│   ├── bone_fracture_model2.keras
+│   └── yolo_fracture_best.pt
+│
+├── demo_images/
+├── notebook/
+│   └── training.ipynb
+│
+└── tests/
 ```
 
----
+*Note: Model weights and datasets are maintained separately and are not included in this GitHub repository.*
 
-## 🚀 Running Locally
+## Run Locally
+
+Clone the repository:
 
 ```bash
-# Clone the repo
-git clone https://github.com/sabinshamsul/Bone-Fracture-Detection.git
+git clone https://github.com/sankarshanbalay9/Bone-Fracture-Detection.git
 cd Bone-Fracture-Detection
-
-# Set up environment
-python -m venv venv
-venv\Scripts\activate  # For Windows
-pip install -r requirements.txt
-
-# Run inference on your own images
-python -m src.predict path/to/xray1.jpg path/to/xray2.jpg path/to/xray3.jpg
 ```
 
----
+Create and activate a virtual environment:
 
-## ⚠️ Limitations & Future Work
+```bash
+python -m venv .venv
+```
 
-- **Class imbalance:** FracAtlas has 717 fractured vs 3,366 non-fractured images (17.6% vs 82.4%), this is addressed via class weighting, but a larger fractured sample would improve recall further.
-- **Shortcut learning:** Grad-CAM analysis revealed potential reliance on image border artifacts in some cases. Future work to include border-cropping during preprocessing & cross-validation with Integrated Gradients.
-- **Single-label classification:** Current model performs binary classification only. The dataset includes body-region labels like hand,leg,hip & shoulder that could enable multi-task learning.
+Windows PowerShell:
 
----
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Ensure the required trained model weights are placed inside the `models/` directory.
+
+Launch the application:
+
+```bash
+python app.py
+```
+
+## Project Objectives
+
+1. Detect potential fractures in bone X-ray images.
+2. Provide visual explanations using Grad-CAM.
+3. Localize suspected fracture regions using YOLO.
+4. Provide an interactive interface for image analysis.
+
+## Disclaimer
+
+This project is developed for academic and research purposes. It is not a substitute for professional medical evaluation or diagnosis.
