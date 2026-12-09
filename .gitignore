@@ -40,3 +40,6 @@ results/
 # OS files
 .DS_Store
 Thumbs.db
+
+!models/bone_fracture_clean.keras
+!models/yolo_fracture_best.pt

@@ -1,15 +1,21 @@
 """
-Web app for the bone fracture project.
+Bone Fracture Detection Web Application.
 
-Run from the project root (with the venv active):
-    pip install gradio
+Run from the project root:
+
     python app.py
-Then open http://127.0.0.1:7860 in your browser.
 
-Needs src/predict_full.py plus:
-    models/bone_fracture_model.keras
-    models/yolo_fracture_best.pt   (optional; without it the app shows classifier + Grad-CAM only)
+Open:
+    http://127.0.0.1:7860
+
+Uses:
+    models/bone_fracture_clean.keras
+    models/yolo_fracture_best.pt
+    models/decision_threshold.json
+
+YOLO is optional.
 """
+
 from pathlib import Path
 
 import cv2
@@ -17,94 +23,320 @@ import gradio as gr
 
 from src import predict_full as pf
 
+
+# --------------------------------------------------
+# CONFIGURATION
+# --------------------------------------------------
+
+BASE_DIR = Path(__file__).resolve().parent
+
+DEMO_DIR = BASE_DIR / "demo_images"
+
 _cache = {}
 
 
-def get_models():
-    """Load the models once, on the first request."""
-    if "classifier" not in _cache:
-        _cache["classifier"], _cache["last_conv"] = pf.load_classifier()
-        _cache["yolo"] = pf.load_yolo()
-    return _cache["classifier"], _cache["last_conv"], _cache["yolo"]
+# --------------------------------------------------
+# LOAD MODELS
+# --------------------------------------------------
 
+def get_models():
+    """Load models once and reuse them for subsequent predictions."""
+
+    if "classifier" not in _cache:
+
+        print("\nInitialising prediction pipeline...")
+
+        (
+            _cache["classifier"],
+            _cache["last_conv"]
+        ) = pf.load_classifier()
+
+        _cache["yolo"] = pf.load_yolo()
+
+        _cache["threshold"] = pf.load_decision_threshold()
+
+        print("Prediction pipeline initialised successfully.")
+
+    return (
+        _cache["classifier"],
+        _cache["last_conv"],
+        _cache["yolo"],
+        _cache["threshold"]
+    )
+
+
+# --------------------------------------------------
+# IMAGE ANALYSIS
+# --------------------------------------------------
 
 def analyse(image, threshold, yolo_conf, use_yolo):
+
     if image is None:
         return None, "Please upload an X-ray image first."
 
     try:
-        model, last_conv, yolo = get_models()
-        img_bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
 
-        label, confidence, score, heatmap = pf.classify(img_bgr, model, last_conv, threshold)
+        model, last_conv, yolo, saved_threshold = get_models()
 
+        # Convert Gradio RGB image to OpenCV BGR.
+        img_bgr = cv2.cvtColor(
+            image,
+            cv2.COLOR_RGB2BGR
+        )
+
+        # CNN classification and Grad-CAM.
+        label, confidence, score, heatmap = pf.classify(
+            img_bgr,
+            model,
+            last_conv,
+            threshold
+        )
+
+        # YOLO localisation.
         yolo_used = bool(use_yolo) and yolo is not None
-        boxes = pf.detect(img_bgr, yolo, yolo_conf) if yolo_used else []
 
-        result = pf.compose(img_bgr, label, confidence, heatmap, boxes, yolo_used)
-        result = cv2.cvtColor(result, cv2.COLOR_BGR2RGB)
+        boxes = (
+            pf.detect(img_bgr, yolo, yolo_conf)
+            if yolo_used
+            else []
+        )
 
+        # Combine visual results.
+        result = pf.compose(
+            img_bgr,
+            label,
+            confidence,
+            heatmap,
+            boxes,
+            yolo_used
+        )
+
+        # Convert result to RGB for Gradio.
+        result = cv2.cvtColor(
+            result,
+            cv2.COLOR_BGR2RGB
+        )
+
+        # Build prediction summary.
         lines = [
-            f"### {label}",
-            f"- **Classifier confidence:** {confidence:.1%} (fracture score {score:.2f}, threshold {threshold:.2f})",
+            f"### Prediction: {label}",
+            "",
+            f"- **Classifier confidence:** {confidence:.1%}",
+            f"- **Fracture probability:** {score:.4f}",
+            f"- **Applied threshold:** {threshold:.2f}",
         ]
+
         if yolo_used:
-            lines.append(f"- **YOLO boxes found:** {len(boxes)}")
-            for i, (_, _, _, _, s) in enumerate(boxes, 1):
-                lines.append(f"  - Box {i}: score {s:.2f}")
+
+            lines.append(
+                f"- **YOLO bounding boxes:** {len(boxes)}"
+            )
+
+            for index, (_, _, _, _, box_score) in enumerate(
+                boxes,
+                1
+            ):
+
+                lines.append(
+                    f"  - Box {index}: confidence {box_score:.2f}"
+                )
+
         elif use_yolo and yolo is None:
-            lines.append("- YOLO weights not found, showing the classifier and Grad-CAM only.")
-        lines.append(f"- **Summary:** {pf.agreement_message(label, boxes, yolo_used)}")
+
+            lines.append(
+                "- **YOLO:** Weights unavailable. "
+                "Showing CNN and Grad-CAM only."
+            )
+
+        else:
+
+            lines.append(
+                "- **YOLO:** Disabled for this prediction."
+            )
+
+        lines.extend([
+            "",
+            f"**Summary:** {pf.agreement_message(label, boxes, yolo_used)}",
+            "",
+            "*Educational prediction only. "
+            "This result is not a medical diagnosis.*"
+        ])
+
         return result, "\n".join(lines)
 
-    except Exception as e:  # show the problem in the page instead of crashing
-        return None, f"Something went wrong: `{e}`"
+    except Exception as error:
 
+        print(f"Prediction error: {error}")
+
+        return None, (
+            "### Prediction failed\n"
+            f"Please check the terminal for details.\n\n"
+            f"`{error}`"
+        )
+
+
+# --------------------------------------------------
+# BUILD GRADIO INTERFACE
+# --------------------------------------------------
 
 def build_app():
-    example_files = sorted(Path("demo_images").glob("*.jpg"))
 
-    with gr.Blocks(title="Bone Fracture Detection") as demo:
+    example_files = []
+
+    if DEMO_DIR.exists():
+
+        example_files = sorted(
+            list(DEMO_DIR.glob("*.jpg"))
+            + list(DEMO_DIR.glob("*.jpeg"))
+            + list(DEMO_DIR.glob("*.png"))
+        )
+
+    # Read saved threshold if available.
+    try:
+        initial_threshold = pf.load_decision_threshold()
+    except Exception:
+        initial_threshold = 0.50
+
+    with gr.Blocks(
+        title="Bone Fracture Detection",
+        theme=gr.themes.Soft()
+    ) as demo:
+
         gr.Markdown(
-            "# Bone Fracture Detection\n"
-            "EfficientNetB0 classifier + YOLO11s fracture localisation + Grad-CAM explanation.\n\n"
-            "**For education and demonstration only. Not a medical device and not a diagnosis.**"
+            """
+            # Bone Fracture Detection
+
+            EfficientNetB0 CNN classification + YOLO fracture
+            localisation + Grad-CAM visual explanation.
+
+            **For educational and demonstration purposes only.**
+            This system is not a medical device and does not provide
+            a clinical diagnosis.
+            """
         )
 
         with gr.Row():
+
+            # --------------------------------------
+            # INPUT PANEL
+            # --------------------------------------
+
             with gr.Column():
-                image = gr.Image(label="Upload an X-ray", type="numpy", image_mode="RGB")
+
+                image = gr.Image(
+                    label="Upload an X-ray",
+                    type="numpy",
+                    image_mode="RGB"
+                )
+
                 threshold = gr.Slider(
-                    0.05, 0.95, value=0.5, step=0.05,
-                    label="Classifier threshold",
-                    info="Lower finds more fractures but gives more false alarms. 0.2 = the high-recall setting from our tests.",
+                    minimum=0.05,
+                    maximum=0.95,
+                    value=initial_threshold,
+                    step=0.01,
+                    label="CNN classification threshold",
+                    info=(
+                        "Loaded from the validation-selected threshold. "
+                        "Lower values generally increase fracture sensitivity "
+                        "but may increase false positives."
+                    )
                 )
+
                 yolo_conf = gr.Slider(
-                    0.05, 0.9, value=0.25, step=0.05,
-                    label="YOLO minimum box confidence",
+                    minimum=0.05,
+                    maximum=0.90,
+                    value=0.25,
+                    step=0.05,
+                    label="YOLO minimum box confidence"
                 )
-                use_yolo = gr.Checkbox(value=True, label="Show YOLO fracture boxes")
-                run = gr.Button("Analyse", variant="primary")
+
+                use_yolo = gr.Checkbox(
+                    value=True,
+                    label="Enable YOLO fracture localisation"
+                )
+
+                run = gr.Button(
+                    "Analyse X-ray",
+                    variant="primary"
+                )
+
+            # --------------------------------------
+            # OUTPUT PANEL
+            # --------------------------------------
+
             with gr.Column():
-                output = gr.Image(label="Result: YOLO location (left) and Grad-CAM (right)")
+
+                output = gr.Image(
+                    label="Analysis: YOLO localisation and Grad-CAM"
+                )
+
                 summary = gr.Markdown()
 
+        # --------------------------------------
+        # EXAMPLE IMAGES
+        # --------------------------------------
+
         if example_files:
+
             gr.Examples(
-                examples=[[str(p)] for p in example_files],
+                examples=[
+                    [str(path)]
+                    for path in example_files
+                ],
                 inputs=[image],
-                label="Demo images",
+                label="Demo X-ray images"
             )
 
-        run.click(analyse, inputs=[image, threshold, yolo_conf, use_yolo], outputs=[output, summary])
+        # --------------------------------------
+        # BUTTON ACTION
+        # --------------------------------------
+
+        run.click(
+            fn=analyse,
+            inputs=[
+                image,
+                threshold,
+                yolo_conf,
+                use_yolo
+            ],
+            outputs=[
+                output,
+                summary
+            ]
+        )
+
+        # --------------------------------------
+        # FOOTER
+        # --------------------------------------
 
         gr.Markdown(
-            "Results on the FracAtlas test set: classifier accuracy 86.6% and fracture recall 63.9% at threshold 0.5 "
-            "(78.7% recall at 0.2, with more false alarms); YOLO mAP50 0.454. "
-            "Models can miss fractures and can mark healthy images, so always rely on a clinician."
+            """
+            ---
+
+            ### About this system
+
+            - **CNN:** Predicts whether an X-ray is fractured or non-fractured.
+            - **YOLO:** Identifies possible fracture locations using bounding boxes.
+            - **Grad-CAM:** Highlights image regions that influenced the CNN prediction.
+
+            The models may produce incorrect predictions or miss fractures.
+            Always rely on qualified medical professionals for diagnosis.
+            """
         )
+
     return demo
 
 
+# --------------------------------------------------
+# RUN APPLICATION
+# --------------------------------------------------
+
 if __name__ == "__main__":
-    build_app().launch(inbrowser=True)
+
+    demo = build_app()
+
+    demo.launch(
+        server_name="127.0.0.1",
+        server_port=7860,
+        inbrowser=True
+    )

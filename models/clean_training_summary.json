@@ -1,0 +1,24 @@
+{
+    "selected_stage": "stage2",
+    "stage1_validation": {
+        "accuracy": 0.8518518805503845,
+        "auc": 0.8403611183166504,
+        "loss": 0.38965141773223877,
+        "pr_auc": 0.6368564963340759,
+        "precision": 0.5714285969734192,
+        "recall": 0.6666666865348816
+    },
+    "stage2_validation": {
+        "accuracy": 0.8543210029602051,
+        "auc": 0.8421338796615601,
+        "loss": 0.3986595571041107,
+        "pr_auc": 0.6356596946716309,
+        "precision": 0.5802469253540039,
+        "recall": 0.6527777910232544
+    },
+    "selected_validation_auc": 0.8421338796615601,
+    "class_mapping": {
+        "Non_fractured": 0,
+        "Fractured": 1
+    }
+}

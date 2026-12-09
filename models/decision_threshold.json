@@ -1,0 +1,5 @@
+{
+    "threshold": 0.4800000000000001,
+    "selected_using": "validation",
+    "selection_metric": "F1-score"
+}
